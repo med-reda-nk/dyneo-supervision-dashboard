@@ -5,13 +5,13 @@ A Raspberry Pi 4 application for the Usine École production-line demonstrator. 
 ## Install on Raspberry Pi OS (64-bit)
 
 ```sh
-git clone https://github.com/<account>/dyneo-supervision-dashboard.git
+git clone https://github.com/med-reda-nk/dyneo-supervision-dashboard.git
 cd dyneo-supervision-dashboard
 chmod +x install_raspberry_pi.sh
 ./install_raspberry_pi.sh
 ```
 
-Open `http://<raspberry-pi-ip>:8080/dashboard`. The installer prepares Node-RED, installs the two flow palettes, loads the combined flow, installs Picamera2/OpenCV from Raspberry Pi OS packages, installs the Python dependencies in a system-package-aware virtual environment, and configures Nginx plus systemd services. If Node-RED already has a flow file in the dedicated `.node-red-dyneo` directory, the installer creates a timestamped backup before replacing it.
+Open `http://<raspberry-pi-ip>:8080/dashboard`. The installer prepares Node-RED, installs the two flow palettes, loads the combined flow, installs Picamera2/OpenCV from Raspberry Pi OS packages, installs the Python dependencies in a system-package-aware virtual environment, and configures Nginx plus systemd services. Before replacing the active Node-RED flow, the installer creates a timestamped backup of existing flows and settings in the standard `.node-red` directory.
 
 The app is reachable through Nginx on port 8080. Node-RED (1880) and the camera service (5001) bind to loopback; do not expose those ports directly. For remote access, put the Nginx endpoint behind the project's private Tailscale setup.
 

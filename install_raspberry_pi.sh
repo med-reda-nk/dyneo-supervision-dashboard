@@ -34,10 +34,11 @@ if [[ ! -f "$NR_DIR/settings.js" ]]; then
 fi
 python3 - "$NR_DIR/settings.js" <<'PYSETTINGS'
 from pathlib import Path
+import re
 import sys
 p = Path(sys.argv[1])
 s = p.read_text()
-s = re.sub(r'^\s*(?:uiHost|flowFile)\s*:.*?,?\s*$', '', s, flags=re.MULTILINE)
+s = re.sub(r'^[ \t]*(?:uiHost|flowFile)[ \t]*:.*?,?[ \t]*$', '', s, flags=re.MULTILINE)
 start = s.find('module.exports = {')
 if start < 0:
     raise SystemExit('Cannot safely update Node-RED settings.js; restore it from the backup and set uiHost and flowFile manually.')
