@@ -1,0 +1,1 @@
+Place the approved YOLO weights here as `best.pt`. Model weights are intentionally not committed. Set `YOLO_MODEL_PATH` to use a different file.

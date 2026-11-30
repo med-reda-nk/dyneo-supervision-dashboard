@@ -1,0 +1,3 @@
+# Python dependencies for the Raspberry Pi camera backend.
+# Camera, Picamera2, OpenCV and NumPy are installed from Raspberry Pi OS apt.
+-r camera_service/requirements.txt

@@ -1,0 +1,25 @@
+# Runtime data and generated dependencies
+.nodered-runtime/
+**/node_modules/
+**/__pycache__/
+**/.venv/
+*.log
+.env
+.env.*
+
+# Source dossier and unrelated course/project attachments (not part of the app release)
+/*.pdf
+/*.docx
+/*.pptx
+/*.zip
+/*.7z
+/*.xlsx
+/*.xls
+/PJT - TulipVISION/
+/Untitled diagram*.png
+/data/
+
+# Never publish trained weights or runtime databases
+camera_service/models/*.pt
+*.db
+*.sqlite
