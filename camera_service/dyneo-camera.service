@@ -8,7 +8,7 @@ User=pi
 WorkingDirectory=/opt/dyneo/camera_service
 Environment=CAMERA_BIND=127.0.0.1
 Environment=CAMERA_PORT=5001
-Environment=YOLO_MODEL_PATH=/opt/dyneo/camera_service/models/best.pt
+Environment=YOLO_MODEL_PATH=/opt/dyneo/camera_service/models/best_ncnn_model
 ExecStart=/opt/dyneo/camera_service/.venv/bin/python /opt/dyneo/camera_service/app.py
 Restart=on-failure
 RestartSec=3

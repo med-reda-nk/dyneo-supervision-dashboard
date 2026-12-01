@@ -64,7 +64,7 @@ User=$TARGET_USER
 WorkingDirectory=$CAMERA_DIR
 Environment=CAMERA_BIND=127.0.0.1
 Environment=CAMERA_PORT=5001
-Environment=YOLO_MODEL_PATH=$CAMERA_DIR/models/best.pt
+Environment=YOLO_MODEL_PATH=$CAMERA_DIR/models/best_ncnn_model
 ExecStart=$CAMERA_DIR/.venv/bin/python $CAMERA_DIR/app.py
 Restart=on-failure
 RestartSec=3
@@ -85,4 +85,4 @@ sudo systemctl restart nodered.service dyneo-camera.service nginx
 echo "DYNEO is starting. Open http://$(hostname -I | awk '{print $1}'):8080/dashboard"
 echo "Check services with: sudo systemctl status nodered dyneo-camera nginx"
 echo "Node-RED and camera ports bind to loopback; Nginx exposes only the dashboard routes."
-echo "Optional YOLO: install camera_service/requirements-yolo.txt in the camera venv and place approved weights at camera_service/models/best.pt."
+echo "Optional YOLO: install camera_service/requirements-yolo.txt in the camera venv and place approved weights at camera_service/models/best_ncnn_model."

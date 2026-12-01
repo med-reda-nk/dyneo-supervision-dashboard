@@ -13,7 +13,9 @@ from flask import Flask, Response, jsonify
 app = Flask(__name__)
 FRAME_SIZE = (1280, 720)
 JPEG_QUALITY = int(os.getenv("CAMERA_JPEG_QUALITY", "82"))
-MODEL_PATH = Path(os.getenv("YOLO_MODEL_PATH", str(Path(__file__).parent / "models" / "best.pt")))
+MODELS_DIR = Path(__file__).parent / "models"
+# Light NCNN export (fast on the Pi) is the default; a .pt file can still be set with YOLO_MODEL_PATH.
+MODEL_PATH = Path(os.getenv("YOLO_MODEL_PATH", str(MODELS_DIR / "best_ncnn_model")))
 
 # Camera source: "picamera" (Pi CSI camera, default) or an OpenCV source:
 # a camera index ("0", "2", ...) for USB cameras such as the RealSense, or a video file path.
@@ -21,7 +23,7 @@ CAMERA_SOURCE = os.getenv("CAMERA_SOURCE", "picamera")
 
 # Detection settings
 YOLO_CONF = float(os.getenv("YOLO_CONF", "0.5"))                   # minimum confidence
-YOLO_IMGSZ = int(os.getenv("YOLO_IMGSZ", "640"))                   # 416 recommended on the Pi
+YOLO_IMGSZ = int(os.getenv("YOLO_IMGSZ", "416"))                   # must match the NCNN export size
 YOLO_EVERY_N = int(os.getenv("YOLO_EVERY_N", "5"))                 # run inference every N frames
 YOLO_MIN_DURATION = float(os.getenv("YOLO_MIN_DURATION", "1.0"))   # s before a detection counts
 YOLO_MAX_GAP = float(os.getenv("YOLO_MAX_GAP", "1.0"))             # s before a lost track is dropped

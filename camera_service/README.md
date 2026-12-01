@@ -24,20 +24,22 @@ No weights are included. Put a validated Ultralytics-compatible `.pt` model at `
 
 ## Snowshoe detector settings
 
-The service uses the trained snowshoe model in `models/` (`best.pt`, or the faster `best_ncnn_model/` folder on the Pi via `YOLO_MODEL_PATH`). A detection is only reported once the same tracked object has been visible for `YOLO_MIN_DURATION` seconds, which removes short false-positive flashes. `/camera/detections` returns `count` (number of snowshoes) and the boxes.
+The service uses the trained snowshoe model `models/best_ncnn_model/` (light NCNN export, 416 px, fast on the Pi CPU). The heavy `best.pt` is not versioned. A detection is only reported once the same tracked object has been visible for `YOLO_MIN_DURATION` seconds, which removes short false-positive flashes. `/camera/detections` returns `count` (number of snowshoes) and the boxes.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `CAMERA_SOURCE` | `picamera` | `picamera`, a USB camera index (`0`, `2`, ...) or a video file path |
-| `YOLO_MODEL_PATH` | `models/best.pt` | `.pt` file or NCNN export folder |
+| `YOLO_MODEL_PATH` | `models/best_ncnn_model` | NCNN export folder (or a `.pt` file) |
 | `YOLO_CONF` | `0.5` | minimum confidence |
-| `YOLO_IMGSZ` | `640` | inference size (416 recommended on the Pi) |
+| `YOLO_IMGSZ` | `416` | inference size, must match the NCNN export |
 | `YOLO_EVERY_N` | `5` | run inference every N frames |
 | `YOLO_MIN_DURATION` | `1.0` | seconds before a detection counts |
 
 Test on a Windows PC with a USB camera (PowerShell, from `camera_service/`):
 
 ```powershell
-$env:CAMERA_SOURCE="2"; $env:YOLO_DEVICE="0"; python app.py
+$env:CAMERA_SOURCE="2"; python app.py
 ```
 Then open `http://127.0.0.1:5001/camera/stream` and `http://127.0.0.1:5001/camera/detections`.
+
+To see the camera inside the dashboard without Node-RED/Nginx, run in a second terminal (repo root): `python tools/preview_dashboard.py`, then open `http://127.0.0.1:8080/dashboard`.
