@@ -1,4 +1,4 @@
-"""Local Raspberry Pi camera stream with an optional YOLO inference adapter."""
+"""Local camera stream with a YOLO snowshoe detector (Raspberry Pi or PC)."""
 from __future__ import annotations
 
 import os
@@ -13,19 +13,40 @@ from flask import Flask, Response, jsonify
 app = Flask(__name__)
 FRAME_SIZE = (1280, 720)
 JPEG_QUALITY = int(os.getenv("CAMERA_JPEG_QUALITY", "82"))
-MODEL_PATH = Path(os.getenv("YOLO_MODEL_PATH", str(Path(__file__).parent / "models" / "best.pt")))
+MODELS_DIR = Path(__file__).parent / "models"
+# Light NCNN export (fast on the Pi) is the default; a .pt file can still be set with YOLO_MODEL_PATH.
+MODEL_PATH = Path(os.getenv("YOLO_MODEL_PATH", str(MODELS_DIR / "best_ncnn_model")))
+
+# Camera source: "picamera" (Pi CSI camera, default) or an OpenCV source:
+# a camera index ("0", "2", ...) for USB cameras such as the RealSense, or a video file path.
+CAMERA_SOURCE = os.getenv("CAMERA_SOURCE", "picamera")
+
+# Detection settings
+YOLO_CONF = float(os.getenv("YOLO_CONF", "0.5"))                   # minimum confidence
+YOLO_IMGSZ = int(os.getenv("YOLO_IMGSZ", "416"))                   # must match the NCNN export size
+YOLO_EVERY_N = int(os.getenv("YOLO_EVERY_N", "5"))                 # run inference every N frames
+YOLO_MIN_DURATION = float(os.getenv("YOLO_MIN_DURATION", "1.0"))   # s before a detection counts
+YOLO_MAX_GAP = float(os.getenv("YOLO_MAX_GAP", "1.0"))             # s before a lost track is dropped
+YOLO_HOLD = float(os.getenv("YOLO_HOLD", "0.5"))                   # s a confirmed box stays if it flickers
+
 
 class YoloDetector:
-    """Optional Ultralytics YOLO adapter. No model is shipped with this project."""
+    """Ultralytics YOLO adapter with tracking and a persistence filter.
+
+    A detection is only reported once the same tracked object has been seen for
+    YOLO_MIN_DURATION seconds, which removes short false-positive flashes.
+    """
+
     def __init__(self, model_path: Path) -> None:
         self.model_path = model_path
         self.model: Any = None
         self.error: str | None = None
-        if not model_path.is_file():
+        self.tracks: dict[int, dict[str, Any]] = {}
+        if not model_path.exists():  # .pt file or NCNN/ONNX export folder
             return
         try:
             from ultralytics import YOLO
-            self.model = YOLO(str(model_path))
+            self.model = YOLO(str(model_path), task="detect")
         except Exception as exc:
             self.error = f"Model load failed: {type(exc).__name__}"
 
@@ -35,34 +56,94 @@ class YoloDetector:
             return "ready"
         return "error" if self.error else "placeholder"
 
-    def predict(self, frame):
+    def predict(self, frame) -> list[dict[str, Any]]:
         if self.model is None:
-            return frame, []
-        results = self.model.predict(frame, verbose=False, device=os.getenv("YOLO_DEVICE", "cpu"))
-        result = results[0]
+            return []
+        now = time.monotonic()
+        result = self.model.track(
+            frame, conf=YOLO_CONF, imgsz=YOLO_IMGSZ, persist=True, tracker="bytetrack.yaml",
+            device=os.getenv("YOLO_DEVICE", "cpu"), verbose=False,
+        )[0]
+
+        if result.boxes.id is not None:
+            ids = result.boxes.id.int().tolist()
+            for box, conf, cls, tid in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist(),
+                                           result.boxes.cls.int().tolist(), ids):
+                track = self.tracks.setdefault(tid, {"first": now})
+                track.update(last=now, box=[int(v) for v in box], conf=float(conf), cls=int(cls))
+
+        # Forget tracks not seen for too long (their timer restarts if they come back)
+        self.tracks = {k: v for k, v in self.tracks.items() if now - v["last"] <= YOLO_MAX_GAP}
+
         detections = []
-        for box in result.boxes:
-            x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            confidence = float(box.conf[0])
-            class_id = int(box.cls[0])
-            label = f"{self.model.names.get(class_id, class_id)} {confidence:.0%}"
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (128, 39, 108), 2)
-            cv2.putText(frame, label, (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2, cv2.LINE_AA)
-            detections.append({"class_id": class_id, "label": str(self.model.names.get(class_id, class_id)), "confidence": round(confidence, 4), "box": [x1, y1, x2, y2]})
-        return frame, detections
+        for tid, t in self.tracks.items():
+            if now - t["first"] >= YOLO_MIN_DURATION and now - t["last"] <= YOLO_HOLD:
+                detections.append({
+                    "id": tid,
+                    "class_id": t["cls"],
+                    "label": str(self.model.names.get(t["cls"], t["cls"])),
+                    "confidence": round(t["conf"], 4),
+                    "box": t["box"],
+                })
+        return detections
+
+
+class OpenCVCamera:
+    """USB camera (e.g. RealSense colour stream) or video file through OpenCV."""
+
+    def __init__(self, source: str) -> None:
+        self.is_file = not source.isdigit()
+        if self.is_file:
+            self.cap = cv2.VideoCapture(source)
+        else:
+            backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+            self.cap = cv2.VideoCapture(int(source), backend)
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_SIZE[0])
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_SIZE[1])
+        if not self.cap.isOpened():
+            raise RuntimeError(f"Cannot open camera source {source!r}")
+        self.delay = 1 / (self.cap.get(cv2.CAP_PROP_FPS) or 30) if self.is_file else 0
+
+    def start(self) -> None:
+        pass
+
+    def read_bgr(self):
+        ok, frame = self.cap.read()
+        if not ok and self.is_file:  # loop video files for testing
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            ok, frame = self.cap.read()
+        if not ok:
+            raise RuntimeError("Frame grab failed")
+        if self.delay:
+            time.sleep(self.delay)
+        return frame
+
+
+class PiCamera:
+    """Raspberry Pi CSI camera through Picamera2."""
+
+    def __init__(self) -> None:
+        from picamera2 import Picamera2
+        self.camera = Picamera2()
+        self.camera.configure(self.camera.create_video_configuration(
+            main={"size": FRAME_SIZE, "format": "RGB888"}, controls={"FrameRate": 20}))
+
+    def start(self) -> None:
+        self.camera.start()
+
+    def read_bgr(self):
+        return cv2.cvtColor(self.camera.capture_array(), cv2.COLOR_RGB2BGR)
+
 
 class CameraRuntime:
     def __init__(self) -> None:
-        self.lock = threading.Lock()
         self.frame_lock = threading.Condition()
         self.frame = None
         self.detections: list[dict[str, Any]] = []
         self.last_error: str | None = None
         self.started = False
         self.detector = YoloDetector(MODEL_PATH)
-        from picamera2 import Picamera2
-        self.camera = Picamera2()
-        self.camera.configure(self.camera.create_video_configuration(main={"size": FRAME_SIZE, "format": "RGB888"}, controls={"FrameRate": 20}))
+        self.camera = PiCamera() if CAMERA_SOURCE == "picamera" else OpenCVCamera(CAMERA_SOURCE)
 
     def start(self) -> None:
         if self.started:
@@ -75,14 +156,13 @@ class CameraRuntime:
         frame_number = 0
         while True:
             try:
-                rgb = self.camera.capture_array()
-                frame = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                frame = self.camera.read_bgr()
                 frame_number += 1
                 # Keep inference off most capture frames so the MJPEG feed remains responsive.
-                if self.detector.model is not None and frame_number % 5 == 0:
-                    _, self.detections = self.detector.predict(frame.copy())
+                if self.detector.model is not None and frame_number % YOLO_EVERY_N == 0:
+                    self.detections = self.detector.predict(frame.copy())
                 if self.detector.model is not None:
-                    frame = self._draw_cached_boxes(frame)
+                    frame = self._draw_overlay(frame)
                 ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
                 if ok:
                     with self.frame_lock:
@@ -93,19 +173,23 @@ class CameraRuntime:
                 self.last_error = type(exc).__name__
                 time.sleep(.25)
 
-    def _draw_cached_boxes(self, frame):
+    def _draw_overlay(self, frame):
         for detection in self.detections:
             x1, y1, x2, y2 = detection["box"]
             label = f"{detection['label']} {detection['confidence']:.0%}"
             cv2.rectangle(frame, (x1, y1), (x2, y2), (128, 39, 108), 2)
             cv2.putText(frame, label, (x1, max(22, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, .55, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.rectangle(frame, (10, 10), (300, 60), (0, 0, 0), -1)
+        cv2.putText(frame, f"Snowshoes: {len(self.detections)}", (20, 46),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2, cv2.LINE_AA)
         return frame
 
     def next_jpeg(self) -> bytes | None:
+        # Wait for the next captured frame instead of resending the same one in a busy loop
         with self.frame_lock:
-            if self.frame is None:
-                self.frame_lock.wait(timeout=2)
+            self.frame_lock.wait(timeout=2)
             return self.frame
+
 
 runtime: CameraRuntime | None = None
 runtime_error: str | None = None
@@ -115,16 +199,29 @@ try:
 except Exception as exc:
     runtime_error = type(exc).__name__
 
+
 @app.get("/camera/health")
 def health():
     camera_ok = runtime is not None and runtime.frame is not None
-    return jsonify({"ok": camera_ok, "camera": "ready" if camera_ok else "unavailable", "camera_error": runtime_error or (runtime.last_error if runtime else None), "yolo": runtime.detector.status if runtime else "unavailable", "model_configured": bool(runtime and runtime.detector.model), "detections": runtime.detections if runtime else []}), (200 if camera_ok else 503)
+    detections = runtime.detections if runtime else []
+    return jsonify({
+        "ok": camera_ok,
+        "camera": "ready" if camera_ok else "unavailable",
+        "camera_source": CAMERA_SOURCE,
+        "camera_error": runtime_error or (runtime.last_error if runtime else None),
+        "yolo": runtime.detector.status if runtime else "unavailable",
+        "model_configured": bool(runtime and runtime.detector.model),
+        "count": len(detections),
+        "detections": detections,
+    }), (200 if camera_ok else 503)
+
 
 @app.get("/camera/detections")
 def detections():
     if runtime is None:
-        return jsonify({"ok": False, "detections": [], "error": runtime_error or "camera unavailable"}), 503
-    return jsonify({"ok": True, "model": runtime.detector.status, "detections": runtime.detections})
+        return jsonify({"ok": False, "count": 0, "detections": [], "error": runtime_error or "camera unavailable"}), 503
+    return jsonify({"ok": True, "model": runtime.detector.status, "count": len(runtime.detections), "detections": runtime.detections})
+
 
 def mjpeg_frames():
     while True:
@@ -134,15 +231,17 @@ def mjpeg_frames():
             continue
         yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + frame + b"\r\n"
 
+
 @app.get("/camera/stream")
 def stream():
     if runtime is None:
-        return jsonify({"ok": False, "error": "Pi camera unavailable", "detail": runtime_error}), 503
+        return jsonify({"ok": False, "error": "Camera unavailable", "detail": runtime_error}), 503
     response = Response(mjpeg_frames(), mimetype="multipart/x-mixed-replace; boundary=frame")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Accel-Buffering"] = "no"
     return response
+
 
 if __name__ == "__main__":
     from waitress import serve
