@@ -1,6 +1,6 @@
 # Raspberry Pi camera service
 
-This Python service captures a Pi CSI/USB camera with Picamera2 and emits an MJPEG preview. It binds to loopback by default; expose only the required `/camera/` routes through the same-origin reverse proxy used for the dashboard.
+This Python service captures a Raspberry Pi CSI camera or a USB/laptop camera with OpenCV, runs the bundled snowshoe NCNN model when available, and emits an MJPEG preview. It binds to loopback by default; expose only the required `/camera/` routes through the same-origin reverse proxy used for the dashboard.
 
 ## Raspberry Pi OS setup
 
@@ -9,6 +9,7 @@ sudo apt update
 sudo apt install -y python3-picamera2 python3-opencv python3-numpy python3-venv nginx
 python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-yolo.txt
 python app.py
 ```
 
@@ -18,9 +19,22 @@ Check `http://127.0.0.1:5001/camera/health` and stream `http://127.0.0.1:5001/ca
 
 Copy `dyneo-camera.service` to `/etc/systemd/system/`, edit its project path and service user, then run `sudo systemctl daemon-reload && sudo systemctl enable --now dyneo-camera`.
 
-## YOLO placeholder
 
-No weights are included. Put a validated Ultralytics-compatible `.pt` model at `camera_service/models/best.pt`, or set `YOLO_MODEL_PATH`. Then install optional `requirements-yolo.txt` in an environment compatible with the Pi’s CPU architecture. The service returns `yolo: placeholder` and no detections until both model and runtime are available. It annotates preview frames and exposes JSON at `/camera/detections`. Validate model classes and confidence thresholds before using detections for quality decisions.
+## Laptop webcam preview (Windows development)
+
+Install the Windows camera dependencies in a virtual environment and start the same service with OpenCV device index 0:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-windows.txt
+.venv\Scripts\python app.py
+```
+
+The dashboard on `http://127.0.0.1:1880/dashboard` defaults to `http://127.0.0.1:5001/camera/stream` for laptop preview. Set `CAMERA_DEVICE=1` to choose another OpenCV camera index. If the webcam cannot open, close other camera apps and try another device index.
+
+## Snowshoe detector
+
+The repository includes an NCNN snowshoe model at `models/best_ncnn_model/`. The service loads it by default and exposes detections at `/camera/detections`. The optional `requirements-yolo.txt` supports an Ultralytics `.pt` model when needed; set `YOLO_MODEL_PATH` to select a different model. Validate model classes and confidence thresholds before using detections for quality decisions.
 
 ## Snowshoe detector settings
 
@@ -28,7 +42,8 @@ The service uses the trained snowshoe model `models/best_ncnn_model/` (light NCN
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CAMERA_SOURCE` | `picamera` | `picamera`, a USB camera index (`0`, `2`, ...) or a video file path |
+| `CAMERA_SOURCE` | `auto` | `auto` selects Pi CSI where available and otherwise OpenCV; set `picamera`, a camera index (`0`, `2`, ...) or a video file path to override |
+| `CAMERA_DEVICE` | `0` | OpenCV camera index used by `auto` fallback and Windows laptop setup |
 | `YOLO_MODEL_PATH` | `models/best_ncnn_model` | NCNN export folder (or a `.pt` file) |
 | `YOLO_CONF` | `0.5` | minimum confidence |
 | `YOLO_IMGSZ` | `416` | inference size, must match the NCNN export |
@@ -38,7 +53,7 @@ The service uses the trained snowshoe model `models/best_ncnn_model/` (light NCN
 Test on a Windows PC with a USB camera (PowerShell, from `camera_service/`):
 
 ```powershell
-$env:CAMERA_SOURCE="2"; python app.py
+$env:CAMERA_SOURCE="auto"; $env:CAMERA_DEVICE="0"; python app.py
 ```
 Then open `http://127.0.0.1:5001/camera/stream` and `http://127.0.0.1:5001/camera/detections`.
 

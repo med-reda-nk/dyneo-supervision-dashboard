@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import cv2
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, request
 
 app = Flask(__name__)
 FRAME_SIZE = (1280, 720)
@@ -17,9 +17,10 @@ MODELS_DIR = Path(__file__).parent / "models"
 # Light NCNN export (fast on the Pi) is the default; a .pt file can still be set with YOLO_MODEL_PATH.
 MODEL_PATH = Path(os.getenv("YOLO_MODEL_PATH", str(MODELS_DIR / "best_ncnn_model")))
 
-# Camera source: "picamera" (Pi CSI camera, default) or an OpenCV source:
+# Camera source: "auto" prefers Pi CSI when available, otherwise OpenCV, or an explicit source:
 # a camera index ("0", "2", ...) for USB cameras such as the RealSense, or a video file path.
-CAMERA_SOURCE = os.getenv("CAMERA_SOURCE", "picamera")
+CAMERA_SOURCE = os.getenv("CAMERA_SOURCE", "auto")
+CAMERA_DEVICE = os.getenv("CAMERA_DEVICE", "0")
 
 # Detection settings
 YOLO_CONF = float(os.getenv("YOLO_CONF", "0.5"))                   # minimum confidence
@@ -143,7 +144,15 @@ class CameraRuntime:
         self.last_error: str | None = None
         self.started = False
         self.detector = YoloDetector(MODEL_PATH)
-        self.camera = PiCamera() if CAMERA_SOURCE == "picamera" else OpenCVCamera(CAMERA_SOURCE)
+        if CAMERA_SOURCE == "picamera":
+            self.camera = PiCamera()
+        elif CAMERA_SOURCE == "auto" and os.name != "nt":
+            try:
+                self.camera = PiCamera()
+            except Exception:
+                self.camera = OpenCVCamera(CAMERA_DEVICE)
+        else:
+            self.camera = OpenCVCamera(CAMERA_DEVICE if CAMERA_SOURCE == "auto" else CAMERA_SOURCE)
 
     def start(self) -> None:
         if self.started:
@@ -189,6 +198,28 @@ class CameraRuntime:
         with self.frame_lock:
             self.frame_lock.wait(timeout=2)
             return self.frame
+
+
+@app.after_request
+def allow_local_dashboard(response):
+    origin = request.headers.get("Origin", "")
+    allowed = {"http://127.0.0.1:1880", "http://localhost:1880"}
+    configured = os.getenv("DASHBOARD_ORIGIN", "")
+    if configured:
+        allowed.add(configured.rstrip("/"))
+    if origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return response
+
+
+@app.route("/camera/health", methods=["OPTIONS"])
+@app.route("/camera/detections", methods=["OPTIONS"])
+@app.route("/camera/stream", methods=["OPTIONS"])
+def camera_preflight():
+    return ("", 204)
 
 
 runtime: CameraRuntime | None = None
