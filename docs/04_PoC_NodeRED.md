@@ -2,13 +2,13 @@
 
 ## Ce que fait le prototype
 
-Le flow `flows/supervision-poc.json` reçoit un événement JSON, valide les champs essentiels, conserve un historique en mémoire et applique trois règles explicites : cycle supérieur au takt, WIP à l’entrée élevé, défaut/arrêt déclaré. Les événements produisent une recommandation simple ou un diagnostic à confirmer. Le flow sert aussi une interface web légère à la racine, avec des pages de synthèse, métriques, journaux, analytics descriptives, règles, séries temporelles, maintenance et configuration.
+Le flow `flows/supervision-poc.json` reçoit un événement JSON, valide les champs essentiels, conserve un historique en mémoire et applique trois règles explicites : cycle supérieur au takt, WIP à l’entrée élevé, défaut/arrêt déclaré. Les événements produisent une recommandation simple ou un diagnostic à confirmer. Le flow sert aussi une interface web légère à la racine, avec des pages de synthèse, métriques, journaux, analytics descriptives, règles, séries temporelles, maintenance et configuration. Il inclut aussi l’acquisition MQTT du Poste 1 et une séquence opérateur guidée sur quatre postes : démarrer le Poste 1, puis terminer chaque poste et démarrer le suivant avec le même bouton de transfert, jusqu’à clôturer le Poste 4. La bannière des postes affiche le temps actif ou terminé; une baisse d’une unité du compteur YOLO démarre automatiquement le cycle du Poste 1 après la première lecture de référence.
 
-Le flow constitue une preuve de concept fonctionnelle de la chaîne événement → qualification → interface. Il ne comprend pas de base persistante, authentification, TLS, broker MQTT, système de comptes ni capteurs physiques. La configuration et l’historique restent en mémoire. Les seuils de démonstration sont modifiables depuis la page Configuration ou le nœud `Configuration démo` et ne sont pas des seuils validés Dyneo.
+Le flow constitue une preuve de concept fonctionnelle de la chaîne événement → qualification → interface. Il inclut un broker MQTT Aedes local pour la preuve de concept, mais ne comprend pas de base persistante, authentification, TLS, système de comptes ni capteurs physiques. La configuration et l’historique restent en mémoire. Les seuils de démonstration sont modifiables depuis la page Configuration ou le nœud `Configuration démo` et ne sont pas des seuils validés Dyneo.
 
 ## Pré-requis et import
 
-- Node-RED installé localement, avec les nœuds de base inclus.
+- Node-RED installé localement avec le nœud `node-red-contrib-aedes` pour le broker MQTT du PoC.
 - Utiliser un port accessible uniquement depuis la machine de démonstration.
 - Importer le fichier JSON depuis le menu **Import** de l’éditeur, puis **Deploy**.
 - Ne pas exposer la machine à Internet ou au réseau de production sans revue DSI.
@@ -21,6 +21,8 @@ Le flow constitue une preuve de concept fonctionnelle de la chaîne événement 
 | GET | `/api/status` | Dernier événement, événements récents et résumé des alarmes |
 | GET | `/api/events` | Historique mémoire (200 événements par défaut) |
 | POST | `/api/event` | Valide un événement JSON et retourne `accepted`, `event` et `alerts` |
+| GET | `/api/operator/state` | État, progression et derniers horodatages de la séquence opérateur |
+| POST | `/api/operator/action` | Démarre la séquence, effectue un transfert poste-à-poste ou termine le Poste 4 |
 | GET | `/api/config` | Seuils et version de configuration actifs |
 | PUT | `/api/config` | Valide, enregistre et retourne les nouveaux seuils |
 | GET | `/dashboard` | Interface web DYNEO, servie sur la même origine que les API |

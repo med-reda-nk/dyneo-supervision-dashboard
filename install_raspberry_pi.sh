@@ -47,7 +47,7 @@ s = s[:insert_at] + '\n    uiHost: "127.0.0.1",\n    flowFile: "flows.json",' + 
 p.write_text(s)
 PYSETTINGS
 
-npm install --prefix "$NR_DIR" @flowfuse/node-red-dashboard node-red-contrib-aedes
+npm install --prefix "$NR_DIR" node-red-contrib-aedes
 sudo systemctl restart nodered.service
 
 python3 -m venv --system-site-packages "$CAMERA_DIR/.venv"

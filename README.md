@@ -11,7 +11,7 @@ chmod +x install_raspberry_pi.sh
 ./install_raspberry_pi.sh
 ```
 
-Open `http://<raspberry-pi-ip>:8080/dashboard`. The installer prepares Node-RED, installs the two flow palettes, loads the combined flow, installs Picamera2/OpenCV from Raspberry Pi OS packages, installs the Python dependencies in a system-package-aware virtual environment, and configures Nginx plus systemd services. Before replacing the active Node-RED flow, the installer creates a timestamped backup of existing flows and settings in the standard `.node-red` directory.
+Open `http://<raspberry-pi-ip>:8080/dashboard`. The installer prepares Node-RED, installs the Aedes MQTT broker palette, loads the consolidated flow, installs Picamera2/OpenCV from Raspberry Pi OS packages, installs the Python dependencies in a system-package-aware virtual environment, and configures Nginx plus systemd services. Before replacing the active Node-RED flow, the installer creates a timestamped backup of existing flows and settings in the standard `.node-red` directory.
 
 The app is reachable through Nginx on port 8080. Node-RED (1880) and the camera service (5001) bind to loopback; do not expose those ports directly. For remote access, put the Nginx endpoint behind the project's private Tailscale setup.
 
@@ -30,7 +30,7 @@ No model weights are included. To enable the YOLO placeholder, install the optio
 
 ## Development and flow rebuild
 
-After changing `dashboard/index.html` or its 3D source, build the bundle from `dashboard/` (`npm ci && npm run build`) and regenerate the runtime flow from the project root (`python tools/embed_dashboard.py`). That script also creates `flows/raspberry-pi.json`, combining the dashboard/API flow with the Poste 1 MQTT flow.
+After changing `dashboard/index.html` or its 3D source, build the bundle from `dashboard/` (`npm ci && npm run build`) and regenerate the runtime flow from the project root (`python tools/embed_dashboard.py`). The dashboard/API endpoints and Poste 1 MQTT acquisition nodes are kept together in the Node-RED flow. The script synchronizes both checked-in deployment filenames from that consolidated flow.
 
 ## Project documents
 
