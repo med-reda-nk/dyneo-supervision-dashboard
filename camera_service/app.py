@@ -98,8 +98,11 @@ class OpenCVCamera:
         else:
             backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
             self.cap = cv2.VideoCapture(int(source), backend)
-            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_SIZE[0])
-            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_SIZE[1])
+            # Some cameras (e.g. RealSense on Windows) return black frames when a size is forced,
+            # so the camera's default resolution is kept unless CAMERA_WIDTH/CAMERA_HEIGHT are set.
+            if os.getenv("CAMERA_WIDTH") and os.getenv("CAMERA_HEIGHT"):
+                self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(os.environ["CAMERA_WIDTH"]))
+                self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(os.environ["CAMERA_HEIGHT"]))
         if not self.cap.isOpened():
             raise RuntimeError(f"Cannot open camera source {source!r}")
         self.delay = 1 / (self.cap.get(cv2.CAP_PROP_FPS) or 30) if self.is_file else 0
